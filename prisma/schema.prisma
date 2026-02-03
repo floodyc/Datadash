@@ -1,0 +1,425 @@
+// DataDash Database Schema
+// Prisma schema for PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// User & Authentication
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  avatar        String?
+  role          UserRole  @default(VIEWER)
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  dashboards    Dashboard[]
+  dataSources   DataSource[]
+  queries       Query[]
+  alerts        Alert[]
+  teamMembers   TeamMember[]
+  comments      Comment[]
+  activities    Activity[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+enum UserRole {
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+// ============================================
+// Teams & Organizations
+// ============================================
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  avatar      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members     TeamMember[]
+  dashboards  Dashboard[]
+  dataSources DataSource[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id        String         @id @default(cuid())
+  teamId    String
+  userId    String
+  role      TeamMemberRole @default(MEMBER)
+  joinedAt  DateTime       @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+enum TeamMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+// ============================================
+// Dashboards & Widgets
+// ============================================
+
+model Dashboard {
+  id              String           @id @default(cuid())
+  name            String
+  slug            String
+  description     String?
+  isPublic        Boolean          @default(false)
+  thumbnail       String?
+  refreshInterval Int?             @default(0)
+  layout          Json             @default("{\"columns\": 12, \"rowHeight\": 80, \"gap\": 16}")
+  theme           Json?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  // Relations
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  teamId      String?
+  team        Team?    @relation(fields: [teamId], references: [id])
+  widgets     Widget[]
+  shares      DashboardShare[]
+  comments    Comment[]
+
+  @@unique([teamId, slug])
+  @@map("dashboards")
+}
+
+model Widget {
+  id          String     @id @default(cuid())
+  type        WidgetType
+  title       String
+  description String?
+  x           Int        @default(0)
+  y           Int        @default(0)
+  width       Int        @default(4)
+  height      Int        @default(3)
+  config      Json       @default("{}")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  dashboardId String
+  dashboard   Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  queryId     String?
+  query       Query?    @relation(fields: [queryId], references: [id])
+
+  @@map("widgets")
+}
+
+enum WidgetType {
+  CHART_LINE
+  CHART_AREA
+  CHART_BAR
+  CHART_PIE
+  CHART_DONUT
+  CHART_SCATTER
+  CHART_RADAR
+  CHART_FUNNEL
+  CHART_GAUGE
+  CHART_HEATMAP
+  CHART_TREEMAP
+  CHART_COMPOSED
+  METRIC
+  TABLE
+  TEXT
+  IMAGE
+  IFRAME
+  AI_INSIGHT
+}
+
+model DashboardShare {
+  id          String         @id @default(cuid())
+  dashboardId String
+  token       String         @unique @default(cuid())
+  expiresAt   DateTime?
+  permissions SharePermission @default(VIEW)
+  createdAt   DateTime       @default(now())
+
+  dashboard Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+
+  @@map("dashboard_shares")
+}
+
+enum SharePermission {
+  VIEW
+  EDIT
+  ADMIN
+}
+
+// ============================================
+// Data Sources & Queries
+// ============================================
+
+model DataSource {
+  id               String         @id @default(cuid())
+  name             String
+  type             DataSourceType
+  connectionString String?        @db.Text
+  config           Json           @default("{}")
+  status           ConnectionStatus @default(DISCONNECTED)
+  lastSync         DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  // Relations
+  createdById String
+  createdBy   User    @relation(fields: [createdById], references: [id])
+  teamId      String?
+  team        Team?   @relation(fields: [teamId], references: [id])
+  queries     Query[]
+
+  @@map("data_sources")
+}
+
+enum DataSourceType {
+  POSTGRESQL
+  MYSQL
+  MONGODB
+  REST_API
+  GRAPHQL
+  CSV
+  JSON
+  BIGQUERY
+  SNOWFLAKE
+  REDSHIFT
+  CLICKHOUSE
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+model Query {
+  id           String   @id @default(cuid())
+  name         String
+  sql          String   @db.Text
+  parameters   Json     @default("[]")
+  cacheEnabled Boolean  @default(true)
+  cacheTtl     Int      @default(300)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  dataSourceId String
+  dataSource   DataSource @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    User       @relation(fields: [createdById], references: [id])
+  widgets      Widget[]
+
+  @@map("queries")
+}
+
+// ============================================
+// Alerts & Notifications
+// ============================================
+
+model Alert {
+  id          String        @id @default(cuid())
+  name        String
+  description String?
+  condition   Json
+  channels    Json          @default("[]")
+  enabled     Boolean       @default(true)
+  lastTriggered DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  @@map("alerts")
+}
+
+// ============================================
+// AI Insights
+// ============================================
+
+model AIInsight {
+  id            String      @id @default(cuid())
+  type          InsightType
+  title         String
+  description   String      @db.Text
+  confidence    Float
+  impact        ImpactLevel @default(MEDIUM)
+  relatedMetrics Json       @default("[]")
+  metadata      Json        @default("{}")
+  generatedAt   DateTime    @default(now())
+  expiresAt     DateTime?
+
+  @@map("ai_insights")
+}
+
+enum InsightType {
+  ANOMALY
+  TREND
+  FORECAST
+  CORRELATION
+  RECOMMENDATION
+  SUMMARY
+}
+
+enum ImpactLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ============================================
+// Collaboration
+// ============================================
+
+model Comment {
+  id          String   @id @default(cuid())
+  content     String   @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  dashboardId String
+  dashboard   Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation(fields: [authorId], references: [id])
+  parentId    String?
+  parent      Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies     Comment[] @relation("CommentReplies")
+
+  @@map("comments")
+}
+
+// ============================================
+// Audit & Activity
+// ============================================
+
+model Activity {
+  id         String       @id @default(cuid())
+  type       ActivityType
+  entityType String
+  entityId   String
+  metadata   Json         @default("{}")
+  createdAt  DateTime     @default(now())
+
+  // Relations
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@map("activities")
+}
+
+enum ActivityType {
+  CREATE
+  UPDATE
+  DELETE
+  VIEW
+  SHARE
+  EXPORT
+  COMMENT
+}
+
+// ============================================
+// Subscriptions & Billing (for SaaS)
+// ============================================
+
+model Subscription {
+  id                  String             @id @default(cuid())
+  teamId              String             @unique
+  plan                SubscriptionPlan   @default(FREE)
+  status              SubscriptionStatus @default(ACTIVE)
+  stripeCustomerId    String?
+  stripeSubscriptionId String?
+  currentPeriodStart  DateTime?
+  currentPeriodEnd    DateTime?
+  cancelAtPeriodEnd   Boolean            @default(false)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@map("subscriptions")
+}
+
+enum SubscriptionPlan {
+  FREE
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+}
